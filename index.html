@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0f11">
+  <meta name="description" content="Batch resize images and convert between JPEG, PNG, and WebP entirely in your browser. 100% private, client-side Canvas processing with ZIP export.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PixelPrep">
+  <title>PixelPrep — Batch Image Resizer &amp; Format Converter</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181c'/%3E%3Crect x='6' y='6' width='20' height='20' rx='3' fill='none' stroke='%2314b8a6' stroke-width='2.2'/%3E%3Cpath d='M11 21l4-5 3 3.5 3-4' fill='none' stroke='%23f3f4f6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='12' r='1.7' fill='%2314b8a6'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Full-window drop overlay -->
+  <div id="drag-overlay" class="drag-overlay" aria-hidden="true">
+    <div class="drag-overlay-card">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <p class="drag-overlay-title">Drop images to add to queue</p>
+      <p class="drag-overlay-sub">JPG, PNG, WebP, GIF, BMP</p>
+    </div>
+  </div>
+
+  <!-- Hidden file input (works with desktop dialog & Android gallery/picker) -->
+  <input
+    id="file-input"
+    class="sr-only"
+    type="file"
+    accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp,.gif,.bmp"
+    multiple
+  >
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"/>
+            <path d="M3 16l5-5 4 4 3-3 6 6"/>
+            <circle cx="9" cy="8.5" r="1.5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>PixelPrep</h1>
+          <span class="brand-tagline">Resize &amp; convert images</span>
+        </div>
+      </div>
+
+      <div class="privacy-note" title="All resizing and conversion runs locally via HTML5 Canvas API">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+        <span>100% on-device</span>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Controls Panel (Sidebar on desktop, inline section on mobile) -->
+      <aside class="controls-panel" aria-label="Export settings">
+        <div class="panel-header">
+          <h2 class="panel-title">Settings</h2>
+          <button id="btn-reset-settings" type="button" class="text-btn">Reset</button>
+        </div>
+
+        <!-- Resize Mode Tabs -->
+        <section class="control-group" aria-labelledby="resize-heading">
+          <div class="group-label-row">
+            <h3 id="resize-heading" class="control-label">Resize Mode</h3>
+          </div>
+
+          <div class="segmented-control" role="tablist" aria-label="Resize mode">
+            <button id="mode-dimensions" class="seg-btn active" type="button" role="tab" aria-selected="true" data-mode="dimensions">
+              Pixels
+            </button>
+            <button id="mode-scale" class="seg-btn" type="button" role="tab" aria-selected="false" data-mode="scale">
+              Scale %
+            </button>
+            <button id="mode-presets" class="seg-btn" type="button" role="tab" aria-selected="false" data-mode="presets">
+              Presets
+            </button>
+          </div>
+
+          <!-- Dimensions Mode -->
+          <div id="panel-dimensions" class="mode-panel" role="tabpanel" aria-labelledby="mode-dimensions">
+            <div class="dim-grid">
+              <div class="input-field">
+                <label for="input-width">Width</label>
+                <div class="input-unit-wrap">
+                  <input id="input-width" type="number" min="1" max="16384" step="1" value="1280" inputmode="numeric">
+                  <span class="unit-tag">px</span>
+                </div>
+              </div>
+
+              <button
+                id="btn-lock-aspect"
+                type="button"
+                class="aspect-lock-btn locked"
+                aria-pressed="true"
+                aria-label="Lock aspect ratio"
+                title="Aspect ratio locked (click to unlock)"
+              >
+                <svg class="icon-locked" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+                <svg class="icon-unlocked" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                  <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+                </svg>
+              </button>
+
+              <div class="input-field">
+                <label for="input-height">Height</label>
+                <div class="input-unit-wrap">
+                  <input id="input-height" type="number" min="1" max="16384" step="1" value="720" inputmode="numeric">
+                  <span class="unit-tag">px</span>
+                </div>
+              </div>
+            </div>
+
+            <p id="aspect-status" class="helper-text">
+              Aspect ratio locked — edits keep each image proportional.
+            </p>
+          </div>
+
+          <!-- Scale Mode -->
+          <div id="panel-scale" class="mode-panel hidden" role="tabpanel" aria-labelledby="mode-scale">
+            <div class="chip-row" role="group" aria-label="Quick scale percentages">
+              <button type="button" class="chip-btn" data-scale="25">25%</button>
+              <button type="button" class="chip-btn active" data-scale="50">50%</button>
+              <button type="button" class="chip-btn" data-scale="75">75%</button>
+              <button type="button" class="chip-btn" data-scale="100">100%</button>
+            </div>
+
+            <div class="slider-header">
+              <label for="range-scale" class="sub-label">Custom Scale</label>
+              <div class="input-unit-wrap compact">
+                <input id="input-scale" type="number" min="5" max="400" step="1" value="50" inputmode="numeric" aria-label="Custom scale percentage">
+                <span class="unit-tag">%</span>
+              </div>
+            </div>
+            <input id="range-scale" class="studio-slider" type="range" min="5" max="200" step="1" value="50">
+            <div class="slider-ticks" aria-hidden="true">
+              <span>5%</span>
+              <span>50%</span>
+              <span>100%</span>
+              <span>150%</span>
+              <span>200%</span>
+            </div>
+          </div>
+
+          <!-- Presets Mode -->
+          <div id="panel-presets" class="mode-panel hidden" role="tabpanel" aria-labelledby="mode-presets">
+            <div class="preset-list" role="group" aria-label="Social media presets">
+              <button type="button" class="preset-btn active" data-preset="ig-square" data-width="1080" data-height="1080">
+                <span class="preset-ratio ratio-square" aria-hidden="true"></span>
+                <span class="preset-info">
+                  <span class="preset-name">Instagram Square</span>
+                  <span class="preset-dims">1080 × 1080 px · 1:1</span>
+                </span>
+              </button>
+
+              <button type="button" class="preset-btn" data-preset="yt-thumb" data-width="1280" data-height="720">
+                <span class="preset-ratio ratio-wide" aria-hidden="true"></span>
+                <span class="preset-info">
+                  <span class="preset-name">YouTube Thumbnail</span>
+                  <span class="preset-dims">1280 × 720 px · 16:9</span>
+                </span>
+              </button>
+
+              <button type="button" class="preset-btn" data-preset="hd-1080" data-width="1920" data-height="1080">
+                <span class="preset-ratio ratio-wide" aria-hidden="true"></span>
+                <span class="preset-info">
+                  <span class="preset-name">Full HD</span>
+                  <span class="preset-dims">1920 × 1080 px · 16:9</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="fit-mode-row">
+              <span class="sub-label">Fit</span>
+              <div class="mini-seg" role="group" aria-label="Preset fit mode">
+                <button type="button" class="mini-seg-btn active" data-fit="cover" title="Fill exact dimensions by center cropping">Crop</button>
+                <button type="button" class="mini-seg-btn" data-fit="contain" title="Fit whole image inside frame with padding">Contain</button>
+                <button type="button" class="mini-seg-btn" data-fit="stretch" title="Stretch image to exact dimensions">Stretch</button>
+              </div>
+            </div>
+          </div>
+
+          <label class="toggle-row" for="chk-no-upscale">
+            <input id="chk-no-upscale" type="checkbox">
+            <span class="toggle-switch" aria-hidden="true"></span>
+            <span class="toggle-label">Don't enlarge smaller images</span>
+          </label>
+        </section>
+
+        <div class="panel-divider"></div>
+
+        <!-- Output Format & Compression -->
+        <section class="control-group" aria-labelledby="format-heading">
+          <h3 id="format-heading" class="control-label">Output Format</h3>
+
+          <div class="format-grid" role="radiogroup" aria-label="Output image format">
+            <button type="button" class="format-btn" role="radio" aria-checked="false" data-format="image/jpeg">
+              <span class="format-ext">JPEG</span>
+              <span class="format-hint">Photos</span>
+            </button>
+            <button type="button" class="format-btn" role="radio" aria-checked="false" data-format="image/png">
+              <span class="format-ext">PNG</span>
+              <span class="format-hint">Lossless</span>
+            </button>
+            <button type="button" class="format-btn active" role="radio" aria-checked="true" data-format="image/webp">
+              <span class="format-ext">WebP</span>
+              <span class="format-hint">Smallest</span>
+            </button>
+          </div>
+
+          <div id="quality-control" class="quality-control">
+            <div class="slider-header">
+              <label for="range-quality" class="sub-label">Quality</label>
+              <span id="quality-value" class="mono-value">85%</span>
+            </div>
+            <input id="range-quality" class="studio-slider" type="range" min="10" max="100" step="1" value="85">
+            <div class="slider-ticks" aria-hidden="true">
+              <span>10%</span>
+              <span>40%</span>
+              <span>70%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
+          <p id="png-note" class="helper-text hidden">
+            PNG is lossless — quality slider applies to JPEG and WebP only.
+          </p>
+
+          <div id="bg-color-control" class="bg-color-control hidden">
+            <span class="sub-label">Transparency Fill</span>
+            <div class="swatch-row" role="group" aria-label="Background fill for transparent images">
+              <button type="button" class="swatch-btn active" data-bg="#ffffff" aria-label="White background" title="White">
+                <span class="swatch-dot" style="background:#ffffff"></span>
+                <span>White</span>
+              </button>
+              <button type="button" class="swatch-btn" data-bg="#000000" aria-label="Black background" title="Black">
+                <span class="swatch-dot" style="background:#000000"></span>
+                <span>Black</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Desktop Summary & Batch Export -->
+        <div class="panel-divider desktop-only"></div>
+        <section class="summary-section desktop-only" aria-label="Batch export summary">
+          <div class="summary-stats">
+            <div class="stat-row">
+              <span class="stat-label">Images</span>
+              <span id="summary-count" class="mono-value">0</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Original total</span>
+              <span id="summary-original" class="mono-value">—</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Estimated output</span>
+              <span id="summary-new" class="mono-value">—</span>
+            </div>
+            <div class="stat-row highlight-row">
+              <span class="stat-label">Size change</span>
+              <span id="summary-delta" class="delta-badge neutral">—</span>
+            </div>
+          </div>
+
+          <button id="btn-download-zip" type="button" class="primary-btn full-width" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span id="btn-download-zip-label">Download All as ZIP</span>
+          </button>
+
+          <button id="btn-clear-all" type="button" class="secondary-btn full-width hidden">
+            Clear queue
+          </button>
+        </section>
+      </aside>
+
+      <!-- Right Stage: Dropzone + Image Queue -->
+      <section class="stage" aria-label="Image queue">
+        <!-- Empty / Primary Upload Dropzone -->
+        <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload images from device or drag and drop here">
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="dropzone-copy">
+            <p class="dropzone-title">Drop images here, or <span class="dropzone-link">browse files</span></p>
+            <p class="dropzone-sub">Select one or multiple JPG, PNG, WebP, GIF, or BMP files</p>
+          </div>
+        </div>
+
+        <!-- Queue Toolbar (visible when items exist) -->
+        <div id="queue-toolbar" class="queue-toolbar hidden">
+          <div class="queue-meta">
+            <h2 id="queue-heading" class="queue-title">Queue</h2>
+            <span id="processing-indicator" class="processing-pill hidden" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <span>Processing…</span>
+            </span>
+          </div>
+          <div class="queue-actions">
+            <button id="btn-add-more" type="button" class="secondary-btn compact-btn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Add</span>
+            </button>
+            <button id="btn-clear-mobile" type="button" class="ghost-btn compact-btn mobile-only">Clear</button>
+          </div>
+        </div>
+
+        <!-- Image Cards List -->
+        <div id="image-list" class="image-list" aria-live="polite"></div>
+
+        <!-- Subtle footer notice -->
+        <footer class="stage-footer">
+          <span>Processed locally with HTML5 Canvas API · Zero uploads</span>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mobile Sticky Bottom Export Bar -->
+  <div id="mobile-export-bar" class="mobile-export-bar hidden" aria-label="Mobile batch export">
+    <div class="mobile-bar-stats">
+      <span id="mobile-summary-count" class="mobile-bar-title">0 images</span>
+      <span id="mobile-summary-sizes" class="mobile-bar-sub">—</span>
+    </div>
+    <button id="btn-download-zip-mobile" type="button" class="primary-btn compact-export-btn" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      <span id="btn-download-zip-mobile-label">ZIP</span>
+    </button>
+  </div>
+
+  <!-- Before / After Preview Modal -->
+  <div id="preview-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <h2 id="modal-title" class="modal-title">Preview</h2>
+          <p id="modal-subtitle" class="modal-subtitle mono-value"></p>
+        </div>
+        <button id="btn-close-modal" type="button" class="icon-btn" aria-label="Close preview">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="compare-stage" id="compare-stage">
+          <img id="compare-before" class="compare-img" alt="Original image preview" draggable="false">
+          <div class="compare-after-clip" id="compare-after-clip">
+            <img id="compare-after" class="compare-img" alt="Resized and converted image preview" draggable="false">
+          </div>
+          <div class="compare-divider" id="compare-divider" aria-hidden="true">
+            <span class="compare-handle">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"/>
+              </svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </span>
+          </div>
+          <span class="compare-label compare-label-left">Original</span>
+          <span class="compare-label compare-label-right">Output</span>
+          <input id="compare-slider" class="compare-range" type="range" min="0" max="100" value="50" aria-label="Slide to compare original and processed image">
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div id="modal-stats" class="modal-stats mono-value"></div>
+        <button id="btn-modal-download" type="button" class="primary-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Download</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="vendor/jszip.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
